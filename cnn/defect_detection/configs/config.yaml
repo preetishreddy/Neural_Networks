@@ -1,0 +1,158 @@
+# ─────────────────────────────────────────────────────────────
+# defect-detector-trackA | configs/config.yaml
+# ─────────────────────────────────────────────────────────────
+# This is the single source of truth for all experiment settings.
+# Change values here. Never hardcode them in Python files.
+# ─────────────────────────────────────────────────────────────
+
+
+# ── DATA ──────────────────────────────────────────────────────
+data:
+  # Root folder containing all MVTec categories
+  root: "data/mvtec"
+
+  # Which category to train on.
+  # Options: bottle, cable, capsule, carpet, grid, hazelnut,
+  #          leather, metal_nut, pill, screw, tile, toothbrush,
+  #          transistor, wood, zipper
+  category: "bottle"
+
+  # Input image size (height and width — always square for EfficientNet)
+  # EfficientNet-B3 native size is 300. Going higher costs a lot of memory.
+  # Going lower (224) is faster but slightly less accurate.
+  image_size: 300
+
+  # Fraction of training data reserved for validation
+  val_split: 0.2
+
+  # Number of parallel workers for DataLoader
+  # 0 = load on main process (safest on Windows)
+  # Increase to 2 or 4 on Linux/Mac for faster loading
+  num_workers: 0
+
+  # Random seed — controls train/val split AND all randomness in training
+  # Keep this fixed across experiments unless you're testing stability
+  seed: 42
+
+
+# ── MODEL ─────────────────────────────────────────────────────
+model:
+  # Architecture name — must match a timm model string exactly
+  # Run `timm.list_models('efficientnet*')` to see all options
+  # Alternatives at similar accuracy: resnet50, convnext_small
+  # Lighter alternatives: efficientnet_b0, mobilenetv3_large_100
+  name: "efficientnet_b3"
+
+  # Use ImageNet pretrained weights (almost always True)
+  # False only if you're training from scratch as an experiment
+  pretrained: true
+
+  # Number of output classes
+  # 2 for binary (good/defective) — we use CrossEntropyLoss
+  num_classes: 2
+
+  # Dropout rate applied before the classification head
+  # Helps prevent overfitting on small datasets like MVTec
+  # Range: 0.0 (no dropout) to 0.5 (aggressive regularization)
+  dropout_rate: 0.3
+
+
+# ── TRAINING ──────────────────────────────────────────────────
+training:
+  # Number of complete passes through the training data
+  epochs: 30
+
+  # Images processed per gradient update
+  # Larger = more stable gradients but more GPU memory
+  # 16 is safe for EfficientNet-B3 at 300px on most GPUs
+  # Drop to 8 if you get out-of-memory errors
+  batch_size: 16
+
+  # ── Optimizer settings
+  optimizer:
+    # Adam is the industry default for fine-tuning CNNs.
+    # Alternatives: AdamW (Adam + weight decay, slightly better),
+    #               SGD (slower to converge but sometimes better final accuracy)
+    name: "adamw"
+
+    # How large each weight update step is.
+    # Too high: training diverges (loss goes up or oscillates wildly)
+    # Too low: training is very slow
+    # 1e-4 is a reliable starting point for fine-tuning pretrained models
+    lr: 0.0001
+
+    # Weight decay: penalizes large weights to prevent overfitting
+    # AdamW handles this correctly (Adam does not — long story for later)
+    weight_decay: 0.0001
+
+  # ── Learning rate scheduler
+  # A scheduler changes the learning rate during training.
+  # Why: starting with a fixed LR often leads to getting stuck.
+  # Reducing LR as training progresses lets you fine-tune more carefully.
+  scheduler:
+    # CosineAnnealingLR: smoothly reduces LR from initial value to min_lr
+    # following a cosine curve. Industry standard for fine-tuning.
+    # Alternatives: StepLR (reduces by factor every N epochs — more abrupt),
+    #               ReduceLROnPlateau (reduces when val loss stops improving)
+    name: "cosine"
+
+    # Minimum learning rate — floor the scheduler won't go below
+    min_lr: 0.000001
+
+  # ── Early stopping
+  # Stop training if validation loss doesn't improve for N epochs.
+  # Prevents wasting time and overfitting after the model has peaked.
+  early_stopping_patience: 7
+
+  # ── Mixed precision training
+  # Uses float16 for some operations, float32 for others.
+  # Cuts memory usage roughly in half and speeds up training on modern GPUs.
+  # Safe to use — PyTorch handles the precision switching automatically.
+  # Set to false if you don't have a GPU or get numerical errors.
+  use_amp: true
+
+
+# ── AUGMENTATION ──────────────────────────────────────────────
+augmentation:
+  # Probability of horizontal flip
+  hflip_p: 0.5
+
+  # Probability of vertical flip
+  # Set to 0.0 for objects with a fixed orientation (e.g. toothbrush)
+  vflip_p: 0.5
+
+  # Max rotation in degrees
+  rotate_limit: 15
+
+  # Brightness and contrast variation range (±fraction)
+  brightness_limit: 0.2
+  contrast_limit: 0.2
+
+
+# ── OUTPUTS ───────────────────────────────────────────────────
+output:
+  # Root directory for all outputs
+  base_dir: "outputs"
+
+  # Model checkpoints saved here
+  checkpoint_dir: "outputs/checkpoints"
+
+  # GradCAM images, metric plots, CSVs saved here
+  results_dir: "outputs/results"
+
+  # Filename for the best model checkpoint
+  # {category} will be filled in by Python using .format()
+  best_model_name: "best_{category}.pth"
+
+
+# ── LOGGING ───────────────────────────────────────────────────
+logging:
+  # Whether to use Weights & Biases for experiment tracking
+  # Set to false to use only console + TensorBoard
+  use_wandb: false
+
+  # Your wandb project name (only used if use_wandb is true)
+  wandb_project: "defect-detector-trackA"
+
+  # How often to log metrics (every N batches)
+  log_interval: 10
